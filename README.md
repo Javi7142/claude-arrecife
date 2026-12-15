@@ -5,7 +5,7 @@ Mi tema y mis mods para la pestaña Code de la app de escritorio.
 | Mod | Qué hace |
 | --- | --- |
 | `tema-completo` | El arrecife con tortugas, raya, peces, medusas y tiburón, los mensajes de cristal y los colores a juego. |
-| `tema-por-defecto` | Pone ese tema la primera vez que abres cada proyecto. |
+| `tema-por-defecto` | Pone ese tema en todas las sesiones que no tengan otro elegido. |
 | `agentes` | Panel con los agentes que hay trabajando, su modelo, esfuerzo, tarea y mensajes. Con este tema son criaturas del arrecife. |
 
 También instala `theme-examples`, de Anthropic, que es la base del tema.
@@ -34,13 +34,13 @@ claude plugin install agentes@mods-propios --scope user
 ## Usarlo
 
 - `/agentes` abre el panel de agentes.
-- `/custom-theme` cambia el tema de un proyecto, y `/custom-theme off` lo quita. Se respeta lo que elijas.
+- `/custom-theme` cambia el tema de un proyecto, y se respeta. `/custom-theme off` lo quita hasta la próxima sesión.
 - Para actualizar, pide a Claude que vuelva a pasar `instalar.ps1`.
 
 ## Si algo falla
 
 - **No encuentra el repo:** esa cuenta de GitHub no tiene acceso. Invítala en Settings, Collaborators, o entra con `gh auth login` y después `gh auth setup-git`.
-- **No sale el tema:** abre una sesión nueva. Si el proyecto ya tenía otro tema, escribe `/custom-theme night-reef`.
+- **No sale el tema:** cierra la app del todo y vuelve a abrirla; las sesiones que ya estaban abiertas no cargan mods nuevos. La pantalla «Nueva sesión» solo enseña los colores: el fondo aparece al empezar la sesión.
 - **Los animales no se mueven:** Windows tiene desactivados los efectos de animación (Configuración, Accesibilidad).
 
 El fondo parte de la escena Night Reef de `theme-examples`, de Anthropic, con licencia Apache-2.0 (`tema-completo/LICENSE`).

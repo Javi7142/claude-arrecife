@@ -1,3 +1,5 @@
 # Tema por defecto
 
-Pone Night Reef la primera vez que abres cada proyecto. Si el proyecto ya tiene tema, no lo toca, y después manda lo que elijas con `/custom-theme`, también `off`. Necesita `theme-examples` (Anthropic) y `tema-completo`. Para cambiar el tema, edita `TEMA` en `hooks/register.ts`.
+Pone Night Reef en cada sesión que se abre, nueva o antigua. Si el proyecto tiene otro tema elegido con `/custom-theme`, lo respeta. `/custom-theme off` lo quita solo hasta la próxima sesión. Necesita `theme-examples` (Anthropic) y `tema-completo`.
+
+Para cambiar el tema, edita `TEMA` en `hooks/register.ts`. Para dejar de usarlo, `claude plugin disable tema-por-defecto@mods-propios`.

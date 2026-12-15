@@ -1,6 +1,6 @@
 {
   "name": "tema-por-defecto",
-  "version": "0.3.0",
-  "description": "Pone Night Reef la primera vez que se abre cada proyecto, y respeta lo que se elija después.",
+  "version": "0.4.0",
+  "description": "Pone Night Reef en todas las sesiones que no tengan otro tema elegido.",
   "types": "./types/index.d.ts"
 }
