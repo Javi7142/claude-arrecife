@@ -19,16 +19,21 @@ const PANE = {
 } as const
 
 /** Hace de motor: un agente «a1» que se lanza, escribe y termina. */
-function engine(on: On, heard: string[] = []) {
+function engine(on: On, heard: string[] = [], opened: string[] = []) {
+  let count = 0
   const clock = mock.clock(on, { now: 1_000_000 })
   on('command.register', () => ({ value: { command: 'agentes' } }))
-  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('ui.open', (_, e) => {
+    opened.push(e.id)
+    return { value: { isPlaced: true } }
+  })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.model', () => ({ value: 'claude-opus-5-5' }))
   on('agent.list', () => ({ value: [] }))
   on('agent.spawn', (_, e) => {
     heard.push(e.prompt)
-    return { model: 'claude-haiku-5-5', agentId: 'a1' }
+    count += 1
+    return { model: 'claude-haiku-5-5', agentId: `a${count}` }
   })
   on('agent.report', (_, e) => ({ text: e.text }))
   on('session.send', () => ({ isDelivered: true as const }))
@@ -225,4 +230,18 @@ test('el contenido del panel queda colocado, por delante del fondo', async ($, o
   expect(content.props['position']).toBe('relative')
   expect(content.children[0]!.props['position']).toBe('absolute')
   await ui.unmount()
+})
+
+test('el panel se abre solo en cada tanda de agentes, y no insiste dentro de la misma', async ($, on) => {
+  const opened: string[] = []
+  const clock = engine(on, [], opened)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.agent.spawn(SPAWN)
+  expect(opened).toEqual(['agentes'])
+  await $.agent.spawn({ ...SPAWN, tool_use_id: 't2' })
+  expect(opened).toEqual(['agentes'])
+  // Acaban los dos y empieza otra tanda.
+  await clock.advance(40_000)
+  await $.agent.spawn({ ...SPAWN, tool_use_id: 't3' })
+  expect(opened).toEqual(['agentes', 'agentes'])
 })

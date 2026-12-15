@@ -53,7 +53,6 @@ declare module 'claude-code' {
       view: Shaped<View>
       main: Shaped<Main>
       now: number
-      wasOpened: boolean
     }
   }
 }

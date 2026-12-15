@@ -30,7 +30,6 @@ const palette = atom({ plugin: 'agentes', key: 'palette' } as const, DEFAULT, { 
 const view = atom({ plugin: 'agentes', key: 'view' } as const, { tab: 'equipo', agent: null, message: null }, { shape: 'view-1' })
 const main = atom({ plugin: 'agentes', key: 'main' } as const, { model: '', effort: null, isBusy: false, doing: '' }, { shape: 'main-1' })
 const now = atom({ plugin: 'agentes', key: 'now' } as const, 0)
-const wasOpened = atom({ plugin: 'agentes', key: 'wasOpened' } as const, false)
 
 const shared = atom({ plugin: 'tema-completo', key: 'palette' } as const, null)
 
@@ -262,6 +261,7 @@ export const register: Register = on => {
       const isBack = e.resume !== undefined
       const task = e.description || cut(e.prompt, 80)
       const before = (await read($, past)).find(one => one.id === id)
+      const isFirst = !(await read($, agents)).some(one => one.id !== id && isActive(one))
       await update($, agents, list => {
         const old = list.find(one => one.id === id)
         if (old !== undefined && isBack) {
@@ -292,10 +292,8 @@ export const register: Register = on => {
       })
       await update($, now, () => at)
       if (!isBack) await post($, 'encargo', await partyOf($, parentId), await partyOf($, id), e.prompt)
-      if (!(await read($, wasOpened))) {
-        await update($, wasOpened, () => true)
-        await openPane($)
-      }
+      // Al empezar cada tanda. Si lo cierras con agentes aún trabajando, no insiste hasta la siguiente.
+      if (isFirst) await openPane($)
     })
     return ran
   })
