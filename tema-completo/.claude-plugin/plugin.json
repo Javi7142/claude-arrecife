@@ -1,0 +1,6 @@
+{
+  "name": "tema-completo",
+  "version": "0.2.0",
+  "description": "Completa los temas de theme-examples: colores para toda la app, mensajes de cristal y un arrecife con animales que nadan por el centro.",
+  "types": "./types/index.d.ts"
+}

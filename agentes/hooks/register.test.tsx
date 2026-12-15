@@ -1,0 +1,149 @@
+import type { On } from 'claude-code'
+import { expect, mock, test } from 'claude-code/testing'
+
+import { paletteOf, toHsl } from './palette'
+import { themePalette } from './theme'
+
+const PANE = {
+  plugin: 'agentes',
+  component: 'Pane',
+  requestId: 'agentes',
+  props: {
+    title: 'Centro de agentes',
+    isFocused: false,
+    bodyColumns: 60,
+    placement: 'dock',
+    scroll: { offset: 0, bodyRows: 40 },
+    view: {},
+  },
+} as const
+
+/** Hace de motor: un agente «a1» que se lanza, escribe y termina. */
+function engine(on: On, heard: string[] = []) {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  on('command.register', () => ({ value: { command: 'agentes' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.model', () => ({ value: 'claude-opus-5-5' }))
+  on('agent.list', () => ({ value: [] }))
+  on('agent.spawn', (_, e) => {
+    heard.push(e.prompt)
+    return { model: 'claude-haiku-5-5', agentId: 'a1' }
+  })
+  on('agent.report', (_, e) => ({ text: e.text }))
+  on('session.send', () => ({ isDelivered: true as const }))
+  on('tool.call', (_, e) => {
+    heard.push(String((e as unknown as { command: string }).command))
+    return { result: { ok: 1 } }
+  })
+  return clock
+}
+
+const SPAWN = {
+  prompt: 'Revisa el archivo de login y dime qué falla',
+  description: 'Revisar login',
+  subagentType: 'Explore',
+  tool_use_id: 't1',
+  provider: { plugin: 'engine', tier: 'core' },
+  parentModel: 'claude-opus-5-5',
+  background: true,
+  fork: false,
+} as const
+
+test('un agente sale con su modelo, tarea y mensajes en todas las superficies', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ran = await $.agent.spawn(SPAWN)
+  expect(ran.agentId).toBe('a1')
+  await $.session.send({ to: 'a1', text: 'Mira también el registro', origin: { kind: 'model' } })
+  await $.agent.report({
+    agentId: 'a1',
+    subagentType: 'Explore',
+    provider: { plugin: 'engine', tier: 'core' },
+    status: 'completed',
+    text: 'Falta validar el correo',
+  })
+
+  for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(await ui.find({ type: 'Text', text: /Haiku 5\.5 · esfuerzo aún sin dato · Explorador/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /1 trabajando/ })).toBeDefined()
+
+    await ui.press({ key: 'tab-mensajes' })
+    for (const said of [/Revisa el archivo de login/, /Mira también el registro/, /Falta validar el correo/]) {
+      expect(await ui.find({ type: 'Text', text: said })).toBeDefined()
+    }
+    await ui.press({ key: 'tab-equipo' })
+    await ui.press({ key: 'ver-a1' })
+    expect(await ui.find({ type: 'Text', text: /Tarea asignada/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /Resultado/ })).toBeDefined()
+    await ui.press({ key: 'volver' })
+    await ui.unmount()
+  }
+})
+
+test('el repaso trae esfuerzo, tokens y estado del motor', async ($, on) => {
+  on('agent.list', () => ({
+    value: [
+      {
+        id: 'a1', description: 'Revisar login', type: 'Explore', status: 'waiting', kind: 'local_agent',
+        taskStatus: 'running', label: '', startTime: 1_000_000, cwd: '/', model: 'claude-sonnet-5-5',
+        contextWindowSize: 200_000, tokenCount: 50_000, tokenSamples: [],
+        lastRequest: { at: 1_000_000, model: 'claude-sonnet-5-5', effort: 'high' },
+      },
+    ],
+  }) as never)
+  const clock = mock.clock(on, { now: 1_000_000 })
+  on('command.register', () => ({ value: { command: 'agentes' } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.model', () => ({ value: 'claude-opus-5-5' }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await clock.advance(4100)
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /Sonnet 5\.5 · esfuerzo alto · Explorador/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /50k tokens \(25 % del contexto\)/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /esperando/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('no cambia lo que reciben los agentes', async ($, on) => {
+  const heard: string[] = []
+  engine(on, heard)
+  await $.agent.spawn(SPAWN)
+  await $.tool.call({ tool: 'Bash', command: 'ls' })
+  expect(heard).toEqual([SPAWN.prompt, 'ls'])
+})
+
+test('el fondo de un tema desconocido da sus colores al panel', async ($, on) => {
+  const clock = engine(on)
+  on('ui.render', { component: 'Backdrop' }, ($, e) => {
+    const { Box, Svg } = $.ui.resolve(e) as unknown as { Box: never; Svg: never }
+    const draw = h as unknown as (...parts: unknown[]) => never
+    return draw(Box, null, draw(Svg, { source: '<svg xmlns="http://www.w3.org/2000/svg"><rect fill="#3fbf6a"/></svg>', alt: '' }))
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ground = await $.ui.mount({
+    plugin: 'agentes', component: 'Backdrop', requestId: 'backdrop', surface: 'desktop',
+    props: { scene: 'bosque', plugin: 'otro', glass: false, overrideColorScheme: 'dark' },
+  } as never)
+  await clock.advance(2100)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /Colores: / }))?.text).toMatch(/Colores: bosque/)
+  await ui.unmount()
+  await ground.unmount()
+})
+
+test('los colores salen de lo que el tema declara', () => {
+  expect(themePalette({ backdrop: { scene: 'night-reef' } }).name).toBe('Night Reef')
+  const mine = themePalette({ colors: { v: 1, label: 'Verde', inputs: { dark: { a: '#12301c', b: '#3fbf6a' } } } })
+  expect(mine.name).toBe('Verde')
+  expect(Math.abs(toHsl(mine.accents[0]!).h - 140) < 10).toBe(true)
+})
+
+test('la paleta respeta el tono y el modo del tema', () => {
+  const green = paletteOf('verde', '#3fbf6a #3fbf6a #12301c', { mode: 'dark' })
+  expect(green.accents.length).toBe(6)
+  expect(Math.abs(toHsl(green.accents[0]!).h - 140) < 8).toBe(true)
+  expect(paletteOf('gris', '#eeeeee #ffffff').mode).toBe('light')
+})
