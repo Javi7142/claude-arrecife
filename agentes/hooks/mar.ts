@@ -136,34 +136,41 @@ cc.ccccc.cc..
 .ccccccccc...`
 const WEED = Array.from({ length: 22 }, (_, i) => ['.h', 'hh', 'h.', 'hh'][i % 4]).join('\n')
 
-const BLOCK = 820
-export const BEHIND_HEIGHT = BLOCK * 2
+/** El azul del agua: lo pinta el panel y también los dibujos, para que no se noten los bordes. */
+export const waterOf = (palette: Palette) => mix(palette.ground, '#2a6fa8', 0.16)
+
+const BLUR = '<defs><filter id="b" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="5"/></filter><linearGradient id="l" x2="0" y2="1"><stop stop-color="#8fd8f0" stop-opacity="0.26"/><stop offset="1" stop-color="#8fd8f0" stop-opacity="0"/></linearGradient></defs>'
+const put = (map: string, x: number, y: number, size: number, colors: Record<string, string>, turn = 0) =>
+  `<g transform="translate(${x.toFixed(0)} ${y}) rotate(${turn})">${tiles(map, size, colors)}</g>`
+const scene = (W: number, H: number, fit: string, ground: string, body: string) =>
+  `${open(W, H).replace('<svg ', `<svg preserveAspectRatio="${fit}" `)}${BLUR}${ground}<g filter="url(#b)" opacity="0.42">${body}</g></svg>`
+
+export const WATER_HEIGHT = 1640
+export const FLOOR_HEIGHT = 330
 
 /**
  * El arrecife que se intuye detrás de las tarjetas: quieto, borroso y tenue,
- * para que no canse la lectura. Se desvanece en los bordes y deja el color del
- * panel. Va quieto a propósito: difuminar algo en movimiento gasta mucho.
+ * para que no canse la lectura. Va quieto a propósito: difuminar algo en
+ * movimiento gasta mucho. Arriba van los animales; el suelo va aparte, pegado
+ * al fondo del panel mida lo que mida.
  */
-export function reefBehind(W: number, palette: Palette): string {
-  const H = BEHIND_HEIGHT
-  const put = (map: string, x: number, y: number, size: number, colors: Record<string, string>, turn = 0) =>
-    `<g transform="translate(${x.toFixed(0)} ${y}) rotate(${turn})">${tiles(map, size, colors)}</g>`
-  const block = (y: number) =>
-    put(RAY, W * 0.5, y + 40, 13, { h: '#3f6fd0', H: '#86a8f0', s: '#3f6fd0' }, 14) +
-    put(TURTLE, W * 0.02, y + 250, 15, { h: '#4fd0b8', H: '#8ff0dc', s: '#1f9a8c', p: '#6a5cf0', e: '#071024' }, -10) +
-    put(ICONS.fish, W * 0.66, y + 440, 8, { h: '#f0805a', H: '#ffd9c4', e: '#071024' }) +
-    put(ICONS.fish, W * 0.5, y + 505, 6, { h: '#f0c05a', H: '#fff0c8', e: '#071024' }) +
-    put(WEED, W * 0.04, y + BLOCK - 350, 16, { h: '#1f8a80' }) +
-    put(WEED, W * 0.86, y + BLOCK - 290, 16, { h: '#17706a' }) +
-    put(CORAL, W * 0.2, y + BLOCK - 110, 17, { c: '#7a4fd0' }) +
-    put(CORAL, W * 0.58, y + BLOCK - 84, 14, { c: '#d0704a' })
-  const beam = (x: number, wide: number) => `<path d="M${W * x} 0h${W * wide}l${-W * 0.35} 700h${-W * wide * 1.8}z" fill="#8fd8f0" fill-opacity="0.16"/>`
+export function waterBehind(W: number, palette: Palette): string {
+  const swim = (y: number) =>
+    put(RAY, W * 0.52, y + 30, 13, { h: '#3f6fd0', H: '#86a8f0', s: '#3f6fd0' }, 14) +
+    put(TURTLE, W * 0.04, y + 260, 14, { h: '#4fd0b8', H: '#8ff0dc', s: '#1f9a8c', p: '#6a5cf0', e: '#071024' }, -10) +
+    put(ICONS.fish, W * 0.66, y + 470, 8, { h: '#f0805a', H: '#ffd9c4', e: '#071024' }) +
+    put(ICONS.fish, W * 0.46, y + 535, 6, { h: '#f0c05a', H: '#fff0c8', e: '#071024' }) +
+    put(ICONS.jelly, W * 0.12, y + 560, 9, { h: '#b58cf0', H: '#e2d0ff', s: '#8a68c8' }, 8)
+  const beam = (x: number, wide: number) => `<path d="M${W * x} -20h${W * wide}l${-W * 0.35} 780h${-W * wide * 1.8}z" fill="url(#l)"/>`
+  return scene(W, WATER_HEIGHT, 'xMidYMin slice', `<rect width="${W}" height="${WATER_HEIGHT}" fill="${waterOf(palette)}"/>`, `${beam(0.35, 0.16)}${beam(0.8, 0.12)}${swim(0)}${swim(1100)}`)
+}
 
-  return (
-    `${open(W, H).replace('<svg ', '<svg preserveAspectRatio="xMidYMin slice" ')}<defs><filter id="b" x="-10%" y="-5%" width="120%" height="110%"><feGaussianBlur stdDeviation="5"/></filter>` +
-    '<linearGradient id="x"><stop offset="0" stop-color="#000"/><stop offset="0.07" stop-color="#fff"/><stop offset="0.93" stop-color="#fff"/><stop offset="1" stop-color="#000"/></linearGradient>' +
-    `<linearGradient id="a" x2="0" y2="1"><stop offset="0" stop-color="${mix(palette.ground, '#2a6fa8', 0.5)}"/><stop offset="0.5" stop-color="${mix(palette.ground, '#1f5a80', 0.35)}"/><stop offset="1" stop-color="${mix(palette.ground, '#2a6fa8', 0.4)}"/></linearGradient>` +
-    `<mask id="m"><rect width="${W}" height="${H}" fill="url(#x)"/></mask></defs>` +
-    `<g mask="url(#m)" opacity="0.5"><rect width="${W}" height="${H}" fill="url(#a)"/><g filter="url(#b)">${beam(0.35, 0.16)}${beam(0.8, 0.12)}${block(0)}${block(BLOCK)}</g></g></svg>`
-  )
+export function floorBehind(W: number): string {
+  const H = FLOOR_HEIGHT
+  return scene(W, H, 'xMidYMax slice', '',
+    put(WEED, W * 0.04, H - 280, 14, { h: '#1f8a80' }) +
+    put(WEED, W * 0.88, H - 230, 14, { h: '#17706a' }) +
+    put(CORAL, W * 0.2, H - 108, 17, { c: '#7a4fd0' }) +
+    put(CORAL, W * 0.56, H - 86, 14, { c: '#d0704a' }) +
+    `<rect y="${H - 14}" width="${W}" height="30" fill="#2a6f8a"/>`)
 }

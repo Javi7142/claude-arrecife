@@ -1,6 +1,6 @@
 {
   "name": "agentes",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Centro de agentes: cada agente con su avatar, modelo, esfuerzo, tarea y mensajes, con los colores del tema activo.",
   "types": "./types/index.d.ts"
 }

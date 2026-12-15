@@ -215,3 +215,14 @@ test('la banda abre el panel en todas las superficies', async ($, on) => {
     await ui.unmount()
   }
 })
+
+test('el contenido del panel queda colocado, por delante del fondo', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const tree = (await ui.drawn()) as unknown as { children: { props: Record<string, unknown>; children: { props: Record<string, unknown> }[] }[] }
+  const content = tree.children.at(-1)!
+  expect(content.props['position']).toBe('relative')
+  expect(content.children[0]!.props['position']).toBe('absolute')
+  await ui.unmount()
+})

@@ -5,7 +5,7 @@ import type { Agent, Main, Message, Palette, Party, Past, Status, View } from '.
 import { avatarSvg, hash, mapSvg } from './avatar'
 import type { Link, Look, Node } from './avatar'
 import { STATUS, cut, doing, effortOf, elapsed, isActive, isOver, modelName, modelTier, roleOf, thousands } from './describe'
-import { BEHIND_HEIGHT, iconSvg, reefBehind, whaleSvg } from './mar'
+import { FLOOR_HEIGHT, WATER_HEIGHT, floorBehind, iconSvg, waterBehind, waterOf, whaleSvg } from './mar'
 import type { Icon } from './mar'
 import { DEFAULT, mix, paletteOf } from './palette'
 import { SCENES } from './scenes'
@@ -16,8 +16,6 @@ import { themePalette } from './theme'
 
 const PANE = 'agentes'
 const TITLE = 'Centro de agentes'
-// Transparente: detrás del panel se ve el fondo del tema.
-const OPEN = { id: PANE, title: TITLE, backgroundColor: 'transparent' } as const
 const MAX_AGENTS = 60
 const MAX_MESSAGES = 80
 const MAX_TEXT = 3000
@@ -37,6 +35,12 @@ const wasOpened = atom({ plugin: 'agentes', key: 'wasOpened' } as const, false)
 const shared = atom({ plugin: 'tema-completo', key: 'palette' } as const, null)
 
 type Engine = EngineInterface
+
+/** Abre el panel sobre el azul del arrecife; con otro tema, transparente. */
+async function openPane($: Engine) {
+  const colors = await read($, palette)
+  return $.ui.open({ id: PANE, title: TITLE, backgroundColor: colors.name === 'Night Reef' ? (waterOf(colors) as `#${string}`) : 'transparent' })
+}
 
 /** Un fallo al apuntar nunca debe tocar el trabajo de los agentes. */
 async function quietly(work: () => Promise<unknown>): Promise<void> {
@@ -205,6 +209,10 @@ export const register: Register = on => {
       const model = await $.session.model()
       await update($, main, one => ({ ...one, model }))
     })
+    // Si el panel ya estaba abierto, que coja el color de ahora.
+    await quietly(async () => {
+      if ((await $.ui.panes()).some(pane => pane.id === PANE)) await openPane($)
+    })
     $.clock.every(2000, () =>
       quietly(async () => {
         if (drawn !== null) {
@@ -241,7 +249,7 @@ export const register: Register = on => {
 
   on('command.run', { command: 'agentes' }, async $ => {
     settle = 2
-    await $.ui.open(OPEN)
+    await openPane($)
     return { text: 'Centro de agentes abierto.' }
   })
 
@@ -289,7 +297,7 @@ export const register: Register = on => {
       if (!isBack) await post($, 'encargo', await partyOf($, parentId), await partyOf($, id), e.prompt)
       if (!(await read($, wasOpened))) {
         await update($, wasOpened, () => true)
-        await $.ui.open(OPEN)
+        await openPane($)
       }
     })
     return ran
@@ -424,9 +432,9 @@ export const register: Register = on => {
           {active.length === 1 ? '1 agente trabajando' : `${active.length} agentes trabajando`}
         </Text>
         {Svg === undefined || e.surface === 'terminal' ? (
-          <Button key="ver-equipo" label="Ver equipo" onPress={() => $.ui.open(OPEN)} />
+          <Button key="ver-equipo" label="Ver equipo" onPress={() => openPane($)} />
         ) : (
-          <Button key="ver-equipo" label="Ver equipo" plain onPress={() => $.ui.open(OPEN)}>
+          <Button key="ver-equipo" label="Ver equipo" plain onPress={() => openPane($)}>
             <Box key="caja-ver-equipo" flexDirection="row" gap={1} alignItems="center" borderStyle="round" paddingX={1} backgroundColor={`${tint}24`} borderColor={`${tint}80`} hover={{ backgroundColor: `${tint}70` }}>
               <Svg source={iconSvg('turtle', '#4fd0b8')} alt="" width={22} height={22} />
               <Text weight="medium">Ver equipo</Text>
@@ -468,7 +476,7 @@ export const register: Register = on => {
   on('ui.message', async ($, e, next) => {
     if (e.element === 'boton' && e.data === 'panel') {
       const isOpen = (await $.ui.panes()).some(pane => pane.id === PANE)
-      await (isOpen ? $.ui.close({ id: PANE }) : $.ui.open(OPEN))
+      await (isOpen ? $.ui.close({ id: PANE }) : openPane($))
     }
     return next(e)
   })
@@ -493,7 +501,8 @@ export const register: Register = on => {
     const glass = `${colors.ground}${isReef ? '8c' : 'b8'}`
     const edge = `${isReef ? '#7fc8e0' : colors.accents[0]}40`
     const tint = isReef ? '#1f8a80' : colors.accents[0]!
-    const behindWidth = Math.round(Math.max(280, e.props.bodyColumns * 7.2))
+    // Una letra de la app mide 7,8 px. Cuatro más, para tapar también los márgenes.
+    const behindWidth = Math.round((e.props.bodyColumns + 4) * 7.8)
     const mapWidth = Math.round(Math.max(280, Math.min(560, e.props.bodyColumns * 7.2)))
     const face = (look: Look, alt: string, size: number) =>
       Svg === undefined ? null : <Svg source={avatarSvg(look, colors)} alt={alt} width={size} height={size} />
@@ -517,13 +526,22 @@ export const register: Register = on => {
 
     /** Todo el panel, con el arrecife borroso detrás si es el tema puesto. */
     const page = (...content: unknown[]) => (
-      <Box flexDirection="column" minHeight={Math.max(0, e.props.scroll.bodyRows - 2)}>
+      <Box flexDirection="column" minHeight={e.props.scroll.bodyRows}>
         {Svg !== undefined && isReef && (
-          <Box position="absolute" top={0} left={0} right={0} bottom={0} overflow="hidden" flexDirection="column" alignItems="flex-start">
-            <Svg source={reefBehind(behindWidth, colors)} alt="" width={behindWidth} height={BEHIND_HEIGHT} />
+          <Box position="absolute" top={-0.7} left={-2} right={-2} bottom={-0.7} overflow="hidden" flexDirection="column" alignItems="flex-start">
+            <Svg source={waterBehind(behindWidth, colors)} alt="" width={behindWidth} height={WATER_HEIGHT} />
           </Box>
         )}
-        <Box flexDirection="column" gap={1}>{content as never}</Box>
+        {Svg !== undefined && isReef && (
+          <Box position="absolute" left={-2} right={-2} bottom={-0.7} overflow="hidden" flexDirection="column" alignItems="flex-start">
+            <Svg source={floorBehind(behindWidth)} alt="" width={behindWidth} height={FLOOR_HEIGHT} />
+          </Box>
+        )}
+        <Box position="relative" flexDirection="column" gap={1}>
+          {/* Lo absoluto se pinta encima de lo que no está colocado: esta caja vacía obliga a colocar el contenido, y así queda por delante del fondo. */}
+          <Box position="absolute" top={0} left={0}><Text> </Text></Box>
+          {content as never}
+        </Box>
       </Box>
     )
     const go = (change: Partial<View>) => () => update($, view, one => ({ ...one, ...change }))
@@ -651,9 +669,9 @@ export const register: Register = on => {
     }
 
     const stat = (value: number, label: string, name: Icon, color: string) => (
-      <Box flexDirection="column" flexGrow={1} width="30%" alignItems="center" backgroundColor={`${color}${value > 0 ? '30' : '14'}`} borderStyle="round" borderColor={`${color}${value > 0 ? 'a0' : '40'}`}>
+      <Box flexDirection="column" flexGrow={1} width="30%" alignItems="center" backgroundColor={`${color}${value > 0 ? '38' : '20'}`} borderStyle="round" borderColor={`${color}${value > 0 ? 'b0' : '70'}`}>
         <Box flexDirection="row" gap={1} alignItems="center">
-          {icon(name, value > 0 ? color : mix(color, colors.ground, 0.45), 24)}
+          {icon(name, value > 0 ? color : mix(color, colors.ground, 0.15), 24)}
           <Text size="heading" weight="bold" tabular>{String(value)}</Text>
         </Box>
         <Text size="caption">{label}</Text>
