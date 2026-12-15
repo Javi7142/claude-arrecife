@@ -398,6 +398,24 @@ export const register: Register = on => {
     )
   })
 
+  // Siempre a mano, a la derecha del cuadro de escritura, si la ventana deja sitio.
+  on('ui.render', { component: 'BesidePrompt' }, async ($, e, next) => {
+    if (e.surface !== 'desktop' || e.props.maxColumns < 15) return next(e)
+    const { Client } = $.ui.resolve(e)
+    const colors = await read($, palette)
+    const working = (await read($, agents)).filter(isActive).length
+    const ink = colors.mode === 'dark' ? '#e9eefb' : '#1d1f24'
+    return <Client key="boton" module="./boton.tsx" props={{ working, accent: colors.accents[1] ?? colors.accents[0]!, ground: colors.ground, ink }} />
+  })
+
+  on('ui.message', async ($, e, next) => {
+    if (e.element === 'boton' && e.data === 'panel') {
+      const isOpen = (await $.ui.panes()).some(pane => pane.id === PANE)
+      await (isOpen ? $.ui.close({ id: PANE }) : $.ui.open(OPEN))
+    }
+    return next(e)
+  })
+
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const table = $.ui.resolve(e)
     const { Box, Button, Text } = table

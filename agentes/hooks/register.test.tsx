@@ -147,3 +147,21 @@ test('la paleta respeta el tono y el modo del tema', () => {
   expect(Math.abs(toHsl(green.accents[0]!).h - 140) < 8).toBe(true)
   expect(paletteOf('gris', '#eeeeee #ffffff').mode).toBe('light')
 })
+
+test('el botón abre el panel, y lo cierra si ya está abierto', async ($, on) => {
+  const calls: string[] = []
+  let isOpen = false
+  on('ui.panes', () => ({ value: isOpen ? [{ id: 'agentes', title: 'Centro de agentes' }] : [] }) as never)
+  on('ui.open', () => { calls.push('abre'); isOpen = true; return { value: { isPlaced: true } } as never })
+  on('ui.close', () => { calls.push('cierra'); isOpen = false; return { value: undefined } as never })
+  const ui = await $.ui.mount({
+    plugin: 'agentes', component: 'BesidePrompt', requestId: 'beside', surface: 'desktop',
+    props: { maxColumns: 40, floatRows: 10, floatColumns: 100, isWorking: false, view: { agentId: undefined } },
+  } as never)
+  const pointer = (event: object) => (ui as unknown as { pointer: (e: object) => Promise<void> }).pointer(event)
+  await pointer({ type: 'down', x: 2, y: 1, button: 'left' })
+  await pointer({ type: 'up', x: 2, y: 1, button: 'left' })
+  await pointer({ type: 'down', x: 2, y: 1, button: 'left' })
+  expect(calls).toEqual(['abre', 'cierra'])
+  await ui.unmount()
+})
