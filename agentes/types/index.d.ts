@@ -24,6 +24,9 @@ export type Agent = {
   isWorkflow: boolean
 }
 
+/** Lo que se recuerda de un agente que ya se quitó de la lista. */
+export type Past = Pick<Agent, 'id' | 'order' | 'name' | 'type' | 'model' | 'effort' | 'status' | 'tokens'>
+
 export type Party = { id: string | null; label: string }
 export type Message = {
   id: string
@@ -44,6 +47,7 @@ declare module 'claude-code' {
     'tema-completo': { palette: Palette | null }
     agentes: {
       agents: Shaped<Agent[]>
+      past: Shaped<Past[]>
       feed: Shaped<Message[]>
       palette: Shaped<Palette>
       view: Shaped<View>

@@ -67,7 +67,7 @@ test('un agente sale con su modelo, tarea y mensajes en todas las superficies', 
   for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
     expect(await ui.find({ type: 'Text', text: /Haiku 5\.5 · esfuerzo aún sin dato · Explorador/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /1 trabajando/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: surface === 'terminal' ? /1 trabajando/ : /^trabajando$/ })).toBeDefined()
 
     await ui.press({ key: 'tab-mensajes' })
     for (const said of [/Revisa el archivo de login/, /Mira también el registro/, /Falta validar el correo/]) {
@@ -164,4 +164,54 @@ test('el botón abre el panel, y lo cierra si ya está abierto', async ($, on) =
   await pointer({ type: 'down', x: 2, y: 1, button: 'left' })
   expect(calls).toEqual(['abre', 'cierra'])
   await ui.unmount()
+})
+
+test('un agente terminado se quita solo, y su informe se queda en Mensajes', async ($, on) => {
+  const clock = engine(on)
+  on('turn.complete', () => undefined as never)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.agent.spawn(SPAWN)
+  await $.agent.report({
+    agentId: 'a1', subagentType: 'Explore', provider: { plugin: 'engine', tier: 'core' }, status: 'completed', text: 'Falta validar el correo',
+  })
+  // El motor ya no lo tiene: a los 15 s se da por terminado, y 10 s después se va.
+  await clock.advance(17_000)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ key: 'ver-a1' })).toBeDefined()
+  await clock.advance(13_000)
+  expect(await ui.find({ key: 'ver-a1' })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /Todo tranquilo/ })).toBeDefined()
+  await ui.press({ key: 'tab-mensajes' })
+  expect(await ui.find({ type: 'Text', text: /Falta validar el correo/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^Revisar login$/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('no se quita mientras miras su detalle', async ($, on) => {
+  const clock = engine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.agent.spawn(SPAWN)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'ver-a1' })
+  await clock.advance(60_000)
+  expect(await ui.find({ type: 'Text', text: /Tarea asignada/ })).toBeDefined()
+  await ui.press({ key: 'volver' })
+  await clock.advance(4_000)
+  expect(await ui.find({ key: 'ver-a1' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('la banda abre el panel en todas las superficies', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.agent.spawn(SPAWN)
+  for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
+    const ui = await $.ui.mount({
+      plugin: 'agentes', component: 'AbovePrompt', requestId: 'band', surface,
+      props: { hasSurvey: false, isCollapsed: false, isWorking: true, maxRows: 10, bodyColumns: 80, scroll: { offset: 0, bodyRows: 10 }, view: {} },
+    } as never)
+    expect(await ui.find({ type: 'Text', text: /1 agente trabajando/ })).toBeDefined()
+    await ui.press({ key: 'ver-equipo' } as never)
+    await ui.unmount()
+  }
 })

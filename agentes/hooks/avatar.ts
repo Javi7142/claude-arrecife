@@ -209,8 +209,8 @@ export function mapSvg(nodes: Node[], links: Link[], palette: Palette, W = 480):
     .join('')
 
   return (
-    `${open(W, H)}<rect width="${W}" height="${H}" rx="14" fill="${palette.ground}" fill-opacity="0.62"/>` +
-    `<rect x="0.5" y="0.5" width="${W - 1}" height="${H - 1}" rx="13.5" fill="none" stroke="${palette.accents[0]}" stroke-opacity="0.5"/>${isReef(palette) ? seabed(W, H) : ''}` +
+    `${open(W, H)}<rect width="${W}" height="${H}" rx="14" fill="${palette.ground}" fill-opacity="${isReef(palette) ? 0.42 : 0.62}"/>` +
+    `<rect x="0.5" y="0.5" width="${W - 1}" height="${H - 1}" rx="13.5" fill="none" stroke="${isReef(palette) ? '#7fc8e0' : palette.accents[0]}" stroke-opacity="${isReef(palette) ? 0.25 : 0.5}"/>${isReef(palette) ? seabed(W, H) : ''}` +
     `${wires}${talk}${people}</svg>`
   )
 }

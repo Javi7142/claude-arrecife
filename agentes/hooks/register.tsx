@@ -1,10 +1,12 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Agent, Main, Message, Palette, Party, Status, View } from '../types'
+import type { Agent, Main, Message, Palette, Party, Past, Status, View } from '../types'
 import { avatarSvg, hash, mapSvg } from './avatar'
 import type { Link, Look, Node } from './avatar'
-import { STATUS, cut, doing, effortOf, elapsed, isActive, modelName, modelTier, roleOf, thousands } from './describe'
+import { STATUS, cut, doing, effortOf, elapsed, isActive, isOver, modelName, modelTier, roleOf, thousands } from './describe'
+import { BEHIND_HEIGHT, iconSvg, reefBehind, whaleSvg } from './mar'
+import type { Icon } from './mar'
 import { DEFAULT, mix, paletteOf } from './palette'
 import { SCENES } from './scenes'
 import { themePalette } from './theme'
@@ -19,8 +21,12 @@ const OPEN = { id: PANE, title: TITLE, backgroundColor: 'transparent' } as const
 const MAX_AGENTS = 60
 const MAX_MESSAGES = 80
 const MAX_TEXT = 3000
+const MAX_PAST = 200
+// Lo que sigue a la vista un agente al acabar. Si ha fallado, más, para que dé tiempo a verlo.
+const STAYS = { done: 10_000, failed: 60_000 }
 
 const agents = atom({ plugin: 'agentes', key: 'agents' } as const, [], { shape: 'agents-1' })
+const past = atom({ plugin: 'agentes', key: 'past' } as const, [], { shape: 'past-1' })
 const feed = atom({ plugin: 'agentes', key: 'feed' } as const, [], { shape: 'feed-1' })
 const palette = atom({ plugin: 'agentes', key: 'palette' } as const, DEFAULT, { shape: 'palette-1' })
 const view = atom({ plugin: 'agentes', key: 'view' } as const, { tab: 'equipo', agent: null, message: null }, { shape: 'view-1' })
@@ -50,7 +56,8 @@ const MAIN: Party = { id: null, label: 'Claude' }
 
 async function partyOf($: Engine, who: string | null | undefined): Promise<Party> {
   if (who === null || who === undefined || /^(main|team-lead|coordinator|parent)$/i.test(who)) return MAIN
-  const found = (await read($, agents)).find(one => one.id === who || one.name === who)
+  const is = (one: Past) => one.id === who || one.name === who
+  const found = (await read($, agents)).find(is) ?? (await read($, past)).findLast(is)
   return found === undefined ? { id: `fuera:${who}`, label: cut(who, 30) } : { id: found.id, label: found.name }
 }
 
@@ -69,6 +76,24 @@ function keep(list: Agent[]): Agent[] {
   return list.filter(one => !gone.has(one.id))
 }
 
+/** Quita los agentes que ya acabaron. Sus mensajes e informes se quedan en «Mensajes». */
+async function sweep($: Engine): Promise<void> {
+  const over = (await read($, agents)).filter(one => isOver(one.status))
+  if (over.length === 0) return
+  const at = await $.clock.now()
+  const { agent: open } = await read($, view)
+  const gone = over.filter(one => one.id !== open && at - (one.endedAt ?? 0) >= (one.status === 'failed' ? STAYS.failed : STAYS.done))
+  if (gone.length === 0) return
+  const ids = new Set(gone.map(one => one.id))
+  await update($, past, list =>
+    [
+      ...list.filter(one => !ids.has(one.id)),
+      ...gone.map(({ id, order, name, type, model, effort, status, tokens }) => ({ id, order, name, type, model, effort, status, tokens })),
+    ].slice(-MAX_PAST),
+  )
+  await update($, agents, list => list.filter(one => !ids.has(one.id)))
+}
+
 /** Pone al día estado, modelo, esfuerzo y tokens con lo que dice el motor. */
 async function reconcile($: Engine): Promise<void> {
   const at = await $.clock.now()
@@ -85,7 +110,7 @@ async function reconcile($: Engine): Promise<void> {
         return { ...one, status: 'completed' as const, endedAt: one.endedAt ?? at, doing: '' }
       }
       const status: Status = info.status
-      const isOver = status === 'completed' || status === 'failed' || status === 'killed'
+      const hasEnded = isOver(status)
       const sent = info.lastRequest
       const effort = sent === undefined ? (info.effort ?? one.effort) : (sent.effort ?? 'none')
       const next: Agent = {
@@ -97,15 +122,16 @@ async function reconcile($: Engine): Promise<void> {
         effort: effort === null ? null : String(effort),
         tokens: info.tokenCount || one.tokens,
         contextSize: info.contextWindowSize ?? one.contextSize,
-        endedAt: isOver ? (one.endedAt ?? at) : null,
-        doing: isOver ? '' : one.doing,
+        endedAt: hasEnded ? (one.endedAt ?? at) : null,
+        doing: hasEnded ? '' : one.doing,
       }
       if (JSON.stringify(next) === JSON.stringify(one)) return one
       isChanged = true
       return next
     })
     const fresh = live
-      .filter(info => !known.has(info.id))
+      // Los acabados que no están es que ya se quitaron.
+      .filter(info => !known.has(info.id) && !isOver(info.status))
       .map((info, i): Agent => ({
         id: info.id,
         order: (list[list.length - 1]?.order ?? -1) + 1 + i,
@@ -118,7 +144,7 @@ async function reconcile($: Engine): Promise<void> {
         effort: info.lastRequest?.effort === undefined ? (info.effort === undefined ? null : String(info.effort)) : String(info.lastRequest.effort),
         status: info.status,
         startedAt: info.startTime,
-        endedAt: info.status === 'completed' || info.status === 'failed' || info.status === 'killed' ? at : null,
+        endedAt: null,
         tokens: info.tokenCount,
         contextSize: info.contextWindowSize ?? 0,
         tools: 0,
@@ -135,7 +161,7 @@ async function learnTheme($: Engine, next: Palette): Promise<void> {
   if (JSON.stringify(await read($, palette)) !== JSON.stringify(next)) await update($, palette, () => next)
 }
 
-const lookOf = (agent: Agent, colors: Palette): Look => ({
+const lookOf = (agent: Past, colors: Palette): Look => ({
   seed: hash(agent.id),
   // El primer color es el de la conversación principal.
   accent: colors.accents[1 + (agent.order % (colors.accents.length - 1))] ?? colors.accents[0]!,
@@ -191,6 +217,7 @@ export const register: Register = on => {
           lastShared = JSON.stringify(published)
           await learnTheme($, published)
         }
+        await sweep($)
         const isBusy = (await read($, agents)).some(isActive)
         if (!isBusy && settle <= 0) return
         settle = isBusy ? 2 : settle - 1
@@ -205,6 +232,7 @@ export const register: Register = on => {
   on('session.end', { reason: 'clear' }, async ($, e, next) => {
     await quietly(async () => {
       await update($, agents, () => [])
+      await update($, past, () => [])
       await update($, feed, () => [])
       await update($, view, (): View => ({ tab: 'equipo', agent: null, message: null }))
     })
@@ -228,6 +256,7 @@ export const register: Register = on => {
       const parentId = e.parentAgentId ?? null
       const isBack = e.resume !== undefined
       const task = e.description || cut(e.prompt, 80)
+      const before = (await read($, past)).find(one => one.id === id)
       await update($, agents, list => {
         const old = list.find(one => one.id === id)
         if (old !== undefined && isBack) {
@@ -236,7 +265,7 @@ export const register: Register = on => {
         const agent: Agent = {
           id,
           order: old?.order ?? (list[list.length - 1]?.order ?? -1) + 1,
-          name: e.name ?? cut(task, 28),
+          name: e.name ?? before?.name ?? cut(task, 28),
           task,
           prompt: clip(e.prompt),
           type: e.subagentType,
@@ -382,6 +411,7 @@ export const register: Register = on => {
     const active = (await read($, agents)).filter(isActive)
     if (e.props.hasSurvey || active.length === 0) return next(e)
     const colors = await read($, palette)
+    const tint = colors.name === 'Night Reef' ? '#1f8a80' : colors.accents[0]!
     const table = $.ui.resolve(e)
     const { Box, Button, Text } = table
     const Svg = 'Svg' in table ? table.Svg : undefined
@@ -393,7 +423,16 @@ export const register: Register = on => {
         <Text weight="medium">
           {active.length === 1 ? '1 agente trabajando' : `${active.length} agentes trabajando`}
         </Text>
-        <Button key="ver-equipo" label="Ver equipo" onPress={() => $.ui.open(OPEN)} />
+        {Svg === undefined || e.surface === 'terminal' ? (
+          <Button key="ver-equipo" label="Ver equipo" onPress={() => $.ui.open(OPEN)} />
+        ) : (
+          <Button key="ver-equipo" label="Ver equipo" plain onPress={() => $.ui.open(OPEN)}>
+            <Box key="caja-ver-equipo" flexDirection="row" gap={1} alignItems="center" borderStyle="round" paddingX={1} backgroundColor={`${tint}24`} borderColor={`${tint}80`} hover={{ backgroundColor: `${tint}70` }}>
+              <Svg source={iconSvg('turtle', '#4fd0b8')} alt="" width={22} height={22} />
+              <Text weight="medium">Ver equipo</Text>
+            </Box>
+          </Button>
+        )}
       </Box>
     )
   })
@@ -437,8 +476,10 @@ export const register: Register = on => {
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const table = $.ui.resolve(e)
     const { Box, Button, Text } = table
-    const Svg = 'Svg' in table ? table.Svg : undefined
+    // La terminal los admite, pero los deja en blanco.
+    const Svg = 'Svg' in table && e.surface !== 'terminal' ? table.Svg : undefined
     const list = await read($, agents)
+    const gone = (await read($, past)).filter(one => !list.some(other => other.id === one.id))
     const messages = await read($, feed)
     const colors = await read($, palette)
     const shown = await read($, view)
@@ -446,20 +487,57 @@ export const register: Register = on => {
     const at = Math.max(await read($, now), ...list.map(one => one.startedAt))
     const active = list.filter(isActive)
 
-    const glass = `${colors.ground}b8`
+    const isReef = colors.name === 'Night Reef'
+    const isDark = colors.mode === 'dark'
+    const ink = isDark ? '#eef4ff' : '#1d1f24'
+    const glass = `${colors.ground}${isReef ? '8c' : 'b8'}`
+    const edge = `${isReef ? '#7fc8e0' : colors.accents[0]}40`
+    const tint = isReef ? '#1f8a80' : colors.accents[0]!
+    const behindWidth = Math.round(Math.max(280, e.props.bodyColumns * 7.2))
     const mapWidth = Math.round(Math.max(280, Math.min(560, e.props.bodyColumns * 7.2)))
     const face = (look: Look, alt: string, size: number) =>
       Svg === undefined ? null : <Svg source={avatarSvg(look, colors)} alt={alt} width={size} height={size} />
+    const icon = (name: Icon, color: string, size = 24) =>
+      Svg === undefined ? null : <Svg source={iconSvg(name, color)} alt="" width={size} height={size} />
+
+    /** Un botón con la forma del tema. Donde no hay dibujos, el de la app. */
+    const pill = (key: string, label: string, onPress: () => unknown, look: { icon?: Icon; color?: string; isOn?: boolean } = {}) => {
+      if (Svg === undefined) return <Button key={key} label={label} variant={look.isOn === true ? 'primary' : 'secondary'} onPress={async () => { await onPress() }} />
+      const lit = { backgroundColor: `${tint}${isDark ? 'b0' : '50'}`, borderColor: `${mix(tint, isDark ? '#ffffff' : '#000000', 0.45)}` }
+      const calm = { backgroundColor: `${tint}24`, borderColor: `${tint}80` }
+      return (
+        <Button key={key} label={label} plain onPress={async () => { await onPress() }}>
+          <Box key={`caja-${key}`} flexDirection="row" gap={1} alignItems="center" borderStyle="round" paddingX={1} {...(look.isOn === true ? lit : calm)} hover={lit}>
+            {look.icon !== undefined && icon(look.icon, look.color ?? '#f0805a')}
+            <Text weight="medium" color={ink}>{label}</Text>
+          </Box>
+        </Button>
+      )
+    }
+
+    /** Todo el panel, con el arrecife borroso detrás si es el tema puesto. */
+    const page = (...content: unknown[]) => (
+      <Box flexDirection="column" minHeight={Math.max(0, e.props.scroll.bodyRows - 2)}>
+        {Svg !== undefined && isReef && (
+          <Box position="absolute" top={0} left={0} right={0} bottom={0} overflow="hidden" flexDirection="column" alignItems="flex-start">
+            <Svg source={reefBehind(behindWidth, colors)} alt="" width={behindWidth} height={BEHIND_HEIGHT} />
+          </Box>
+        )}
+        <Box flexDirection="column" gap={1}>{content as never}</Box>
+      </Box>
+    )
     const go = (change: Partial<View>) => () => update($, view, one => ({ ...one, ...change }))
     const time = (ms: number) => new Date(ms).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 
     const working = list.filter(one => one.status === 'running' || one.status === 'pending').length
     const waiting = list.filter(one => one.status === 'waiting' || one.status === 'idle').length
+    const ended = list.filter(one => isOver(one.status)).length + gone.length
+    const tokens = `${thousands([...list, ...gone].reduce((sum, one) => sum + one.tokens, 0))} tokens`
     const summary = [
       `${working} trabajando`,
       `${waiting} en espera`,
-      `${list.length - working - waiting} terminados`,
-      `${thousands(list.reduce((sum, one) => sum + one.tokens, 0))} tokens`,
+      `${ended} terminados`,
+      tokens,
     ].join(' · ')
 
     if (e.props.placement === 'widget') {
@@ -477,12 +555,12 @@ export const register: Register = on => {
     const lineOf = (message: Message) => {
       const kind = KINDS[message.kind]
       const isOpen = shown.message === message.id
-      const sender = list.find(one => one.id === message.from.id)
+      const sender = list.find(one => one.id === message.from.id) ?? gone.find(one => one.id === message.from.id)
       const look = message.from.id === null ? mainLook(boss, colors) : sender === undefined ? undefined : lookOf(sender, colors)
       const isLong = cut(message.text, 180) !== message.text.trim()
 
       return (
-        <Box flexDirection="row" gap={1} alignItems="flex-start" backgroundColor={glass} borderStyle="round" borderColor={`${look?.accent ?? colors.accents[0]}80`} paddingX={1}>
+        <Box flexDirection="row" gap={1} alignItems="flex-start" backgroundColor={glass} borderStyle="round" borderColor={look === undefined ? edge : `${look.accent}80`} paddingX={1}>
           {look !== undefined && face({ ...look, status: 'running' }, message.from.label, 34)}
           <Box flexDirection="column" flexGrow={1} flexShrink={1}>
             <Text wrap="truncate-end">
@@ -496,12 +574,7 @@ export const register: Register = on => {
             </Text>
             <Text>{isOpen ? message.text : cut(message.text, 180)}</Text>
             {isLong && (
-              <Button
-                key={`msg-${message.id}`}
-                label={isOpen ? 'Ver menos' : 'Ver completo'}
-                dimColor
-                onPress={go({ message: isOpen ? null : message.id })}
-              />
+              <Box flexDirection="row">{pill(`msg-${message.id}`, isOpen ? 'Ver menos' : 'Ver completo', go({ message: isOpen ? null : message.id }))}</Box>
             )}
           </Box>
         </Box>
@@ -529,15 +602,14 @@ export const register: Register = on => {
         ['Consumo', facts(picked)],
       ]
 
-      return (
-        <Box flexDirection="column" gap={1}>
-          <Box flexDirection="row" gap={1}>
-            <Button key="volver" label="← Volver" onPress={go({ agent: null })} />
-            <Button key="conversacion" label="Abrir su conversación" onPress={async () => {
+      return page(
+          <Box flexDirection="row" flexWrap="wrap" gap={1}>
+            {pill('volver', 'Volver', go({ agent: null }), { icon: 'back' })}
+            {pill('conversacion', 'Abrir su conversación', async () => {
               const moved = await $.ui.view({ agentId: picked.id })
               if (moved.deny !== undefined) $.ui.toast('La app ya no guarda la conversación de este agente.')
-            }} />
-          </Box>
+            }, { icon: 'jelly', color: '#c79bf5' })}
+          </Box>,
           <Box flexDirection="row" gap={2} alignItems="center" backgroundColor={glass} borderStyle="round" borderColor={look.accent} paddingX={1}>
             {face(look, picked.name, 110)}
             <Box flexDirection="column" flexShrink={1}>
@@ -545,63 +617,91 @@ export const register: Register = on => {
               <Text color={STATUS[picked.status].color} weight="medium">{STATUS[picked.status].label}</Text>
               {isActive(picked) && <Text>{picked.doing || 'Pensando'}</Text>}
             </Box>
-          </Box>
+          </Box>,
           <Box flexDirection="column" backgroundColor={glass} borderStyle="round" borderColor={`${look.accent}80`} paddingX={1}>
             {rows.map(([label, value]) => (
               <Text><Text dimColor>{`${label}: `}</Text>{value}</Text>
             ))}
-          </Box>
+          </Box>,
           <Box flexDirection="column" backgroundColor={glass} borderStyle="round" borderColor={`${look.accent}80`} paddingX={1}>
             <Text size="heading" weight="semibold">Tarea asignada</Text>
             <Text>{picked.prompt || picked.task}</Text>
-          </Box>
-          {picked.recent.length > 0 && (
+          </Box>,
+          picked.recent.length > 0 && (
             <Box flexDirection="column" backgroundColor={glass} borderStyle="round" borderColor={`${look.accent}80`} paddingX={1}>
               <Text size="heading" weight="semibold">Últimas acciones</Text>
               {[...picked.recent].reverse().map(one => (
                 <Text wrap="truncate-end"><Text dimColor>{`${time(one.at)}  `}</Text>{one.text}</Text>
               ))}
             </Box>
-          )}
-          {picked.report !== '' && (
+          ),
+          picked.report !== '' && (
             <Box flexDirection="column" backgroundColor={glass} borderStyle="round" borderColor={`${look.accent}80`} paddingX={1}>
               <Text size="heading" weight="semibold">Resultado</Text>
               <Text>{picked.report}</Text>
             </Box>
-          )}
-          {talk.length > 0 && (
+          ),
+          talk.length > 0 && (
             <Box flexDirection="column" gap={1}>
               <Text size="heading" weight="semibold">Sus mensajes</Text>
               {[...talk].reverse().map(lineOf)}
             </Box>
-          )}
-        </Box>
+          ),
       )
     }
 
+    const stat = (value: number, label: string, name: Icon, color: string) => (
+      <Box flexDirection="column" flexGrow={1} width="30%" alignItems="center" backgroundColor={`${color}${value > 0 ? '30' : '14'}`} borderStyle="round" borderColor={`${color}${value > 0 ? 'a0' : '40'}`}>
+        <Box flexDirection="row" gap={1} alignItems="center">
+          {icon(name, value > 0 ? color : mix(color, colors.ground, 0.45), 24)}
+          <Text size="heading" weight="bold" tabular>{String(value)}</Text>
+        </Box>
+        <Text size="caption">{label}</Text>
+      </Box>
+    )
+    const effort = `esfuerzo ${effortOf(boss.effort).label}`
     const header = (
       <Box flexDirection="column" gap={1}>
-        <Box flexDirection="column" backgroundColor={glass} borderStyle="round" borderColor={`${colors.accents[0]}80`} paddingX={1}>
-          <Text weight="medium">{summary}</Text>
-          <Text dimColor size="caption">{`Claude: ${modelName(boss.model)}, esfuerzo ${effortOf(boss.effort).label} · Colores: ${colors.name}`}</Text>
+        {Svg === undefined ? (
+          <Box flexDirection="column" backgroundColor={glass} borderStyle="round" borderColor={edge} paddingX={1}>
+            <Text weight="medium">{summary}</Text>
+            <Text dimColor>{`Claude: ${modelName(boss.model)}, ${effort} · Colores: ${colors.name}`}</Text>
+          </Box>
+        ) : (
+          <Box flexDirection="column" gap={1} backgroundColor={glass} borderStyle="round" borderColor={edge} paddingX={1}>
+            <Box flexDirection="row" gap={2} alignItems="center">
+              <Svg source={whaleSvg(isReef ? '#5b8def' : colors.accents[0]!)} alt="Una ballena" width={88} height={52} />
+              <Box flexDirection="column" flexShrink={1}>
+                <Text weight="semibold" wrap="truncate-end">{modelName(boss.model)}</Text>
+                <Text size="caption">{`${effort} · ${tokens}`}</Text>
+                <Text dimColor size="caption" wrap="truncate-end">{`Colores: ${colors.name}`}</Text>
+              </Box>
+            </Box>
+            <Box flexDirection="row" gap={1}>
+              {stat(working, 'trabajando', 'fish', '#f0805a')}
+              {stat(waiting, 'en espera', 'jelly', '#b58cf0')}
+              {stat(ended, 'terminados', 'star', '#4fc8b4')}
+            </Box>
+          </Box>
+        )}
+        <Box flexDirection="row" flexWrap="wrap" gap={1}>
+          {pill('tab-equipo', 'Equipo', go({ tab: 'equipo' }), { icon: 'turtle', color: '#4fd0b8', isOn: shown.tab === 'equipo' })}
+          {pill('tab-mensajes', `Mensajes (${messages.length})`, go({ tab: 'mensajes' }), { icon: 'shell', color: '#f5b8a0', isOn: shown.tab === 'mensajes' })}
         </Box>
-        <Box flexDirection="row" gap={1}>
-          <Button key="tab-equipo" label="Equipo" variant={shown.tab === 'equipo' ? 'primary' : 'secondary'} onPress={go({ tab: 'equipo' })} />
-          <Button key="tab-mensajes" label={`Mensajes (${messages.length})`} variant={shown.tab === 'mensajes' ? 'primary' : 'secondary'} onPress={go({ tab: 'mensajes' })} />
-          {list.length > active.length && (
-            <Button key="limpiar" label="Quitar terminados" dimColor onPress={() => update($, agents, all => all.filter(one => isActive(one) || one.status === 'idle'))} />
-          )}
-        </Box>
+      </Box>
+    )
+    const empty = (name: Icon, color: string, text: string) => (
+      <Box flexDirection="row" gap={2} alignItems="center" backgroundColor={glass} borderStyle="round" borderColor={edge} paddingX={1}>
+        {icon(name, color, 44)}
+        <Box flexShrink={1}><Text>{text}</Text></Box>
       </Box>
     )
 
     if (shown.tab === 'mensajes') {
-      return (
-        <Box flexDirection="column" gap={1}>
-          {header}
-          {messages.length === 0 && <Text dimColor>Aquí verás cada encargo, mensaje e informe que se envíen los agentes.</Text>}
-          {[...messages].reverse().map(lineOf)}
-        </Box>
+      return page(
+        header,
+        messages.length === 0 && empty('shell', '#f5b8a0', 'Aquí verás cada encargo, mensaje e informe que se envíen los agentes.'),
+        ...[...messages].reverse().map(lineOf),
       )
     }
 
@@ -629,14 +729,13 @@ export const register: Register = on => {
       pairs.set(key, { from, to, count: (old?.count ?? 0) + 1 })
     }
 
-    return (
-      <Box flexDirection="column" gap={1}>
-        {header}
-        {Svg !== undefined && (
+    return page(
+        header,
+        Svg !== undefined && (
           <Svg source={mapSvg(nodes, [...pairs.values()], colors, mapWidth)} alt={`Mapa del equipo: Claude y ${onMap.length} agentes`} />
-        )}
-        {list.length === 0 && <Text>Todavía no hay agentes. Aparecerán aquí en cuanto Claude lance el primero.</Text>}
-        {sorted.map(one => (
+        ),
+        list.length === 0 && empty('jelly', '#b58cf0', ended === 0 ? 'Todavía no hay agentes. Aparecerán aquí en cuanto Claude lance el primero.' : 'Todo tranquilo: ya no queda nadie trabajando. Sus informes están en «Mensajes».'),
+        ...sorted.map(one => (
           <Box key={`card-${one.id}`} flexDirection="row" gap={1} alignItems="flex-start" backgroundColor={glass} borderStyle="round" borderColor={lookOf(one, colors).accent} paddingX={1}>
             {face(lookOf(one, colors), `${one.name}, ${STATUS[one.status].label}`, 60)}
             <Box flexDirection="column" flexGrow={1} flexShrink={1}>
@@ -648,13 +747,10 @@ export const register: Register = on => {
               {one.task !== one.name && <Text wrap="truncate-end">{`Tarea: ${one.task}`}</Text>}
               {isActive(one) && <Text wrap="truncate-end" color={STATUS.running.color}>{one.doing || 'Pensando'}</Text>}
               <Text dimColor size="caption" tabular>{facts(one)}</Text>
-              <Box flexDirection="row">
-                <Button key={`ver-${one.id}`} label="Detalle" onPress={go({ agent: one.id })} />
-              </Box>
+              <Box flexDirection="row">{pill(`ver-${one.id}`, 'Detalle', go({ agent: one.id }))}</Box>
             </Box>
           </Box>
-        ))}
-      </Box>
+        )),
     )
   })
 }

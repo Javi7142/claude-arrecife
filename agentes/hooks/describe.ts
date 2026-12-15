@@ -55,6 +55,8 @@ export const STATUS: Record<Status, { label: string; color: string }> = {
   killed: { label: 'detenido', color: 'error' },
 }
 
+export const isOver = (status: Status) => status === 'completed' || status === 'failed' || status === 'killed'
+
 export const isActive = (agent: Agent) =>
   agent.status === 'pending' || agent.status === 'running' || agent.status === 'waiting'
 
