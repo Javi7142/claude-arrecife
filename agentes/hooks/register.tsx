@@ -5,7 +5,7 @@ import type { Agent, Main, Message, Palette, Party, Past, Status, View } from '.
 import { avatarSvg, hash, mapSvg } from './avatar'
 import type { Link, Look, Node } from './avatar'
 import { STATUS, cut, doing, effortOf, elapsed, isActive, isOver, modelName, modelTier, roleOf, thousands } from './describe'
-import { FLOOR_HEIGHT, WATER_HEIGHT, floorBehind, iconSvg, waterBehind, waterOf, whaleSvg } from './mar'
+import { floorBehind, iconSvg, waterBehind, whaleSvg } from './mar'
 import type { Icon } from './mar'
 import { DEFAULT, mix, paletteOf } from './palette'
 import { SCENES } from './scenes'
@@ -36,11 +36,8 @@ const shared = atom({ plugin: 'tema-completo', key: 'palette' } as const, null)
 
 type Engine = EngineInterface
 
-/** Abre el panel sobre el azul del arrecife; con otro tema, transparente. */
-async function openPane($: Engine) {
-  const colors = await read($, palette)
-  return $.ui.open({ id: PANE, title: TITLE, backgroundColor: colors.name === 'Night Reef' ? (waterOf(colors) as `#${string}`) : 'transparent' })
-}
+/** Transparente: el color lo pone la app, igual dentro que en el margen. */
+const openPane = ($: Engine) => $.ui.open({ id: PANE, title: TITLE, backgroundColor: 'transparent' })
 
 /** Un fallo al apuntar nunca debe tocar el trabajo de los agentes. */
 async function quietly(work: () => Promise<unknown>): Promise<void> {
@@ -209,7 +206,7 @@ export const register: Register = on => {
       const model = await $.session.model()
       await update($, main, one => ({ ...one, model }))
     })
-    // Si el panel ya estaba abierto, que coja el color de ahora.
+    // Si el panel ya estaba abierto, que coja el color actual.
     await quietly(async () => {
       if ((await $.ui.panes()).some(pane => pane.id === PANE)) await openPane($)
     })
@@ -501,8 +498,9 @@ export const register: Register = on => {
     const glass = `${colors.ground}${isReef ? '8c' : 'b8'}`
     const edge = `${isReef ? '#7fc8e0' : colors.accents[0]}40`
     const tint = isReef ? '#1f8a80' : colors.accents[0]!
-    // Una letra de la app mide 7,8 px. Cuatro más, para tapar también los márgenes.
-    const behindWidth = Math.round((e.props.bodyColumns + 4) * 7.8)
+    // En la app, una celda mide 7,8 por 20 px. Un poco menos que todo el alto, para que no salga la barra.
+    const rows = Math.max(0, e.props.scroll.bodyRows - 0.25)
+    const [seaWidth, seaHeight] = [Math.round(Math.max(280, e.props.bodyColumns * 7.8)), Math.round(Math.max(320, Math.min(1400, rows * 20)))]
     const mapWidth = Math.round(Math.max(280, Math.min(560, e.props.bodyColumns * 7.2)))
     const face = (look: Look, alt: string, size: number) =>
       Svg === undefined ? null : <Svg source={avatarSvg(look, colors)} alt={alt} width={size} height={size} />
@@ -526,15 +524,15 @@ export const register: Register = on => {
 
     /** Todo el panel, con el arrecife borroso detrás si es el tema puesto. */
     const page = (...content: unknown[]) => (
-      <Box flexDirection="column" minHeight={e.props.scroll.bodyRows}>
+      <Box flexDirection="column" minHeight={rows}>
         {Svg !== undefined && isReef && (
-          <Box position="absolute" top={-0.7} left={-2} right={-2} bottom={-0.7} overflow="hidden" flexDirection="column" alignItems="flex-start">
-            <Svg source={waterBehind(behindWidth, colors)} alt="" width={behindWidth} height={WATER_HEIGHT} />
+          <Box position="absolute" top={0} left={0} right={0} bottom={0} overflow="hidden" flexDirection="column">
+            <Svg source={waterBehind(seaWidth, seaHeight)} alt="" />
           </Box>
         )}
         {Svg !== undefined && isReef && (
-          <Box position="absolute" left={-2} right={-2} bottom={-0.7} overflow="hidden" flexDirection="column" alignItems="flex-start">
-            <Svg source={floorBehind(behindWidth)} alt="" width={behindWidth} height={FLOOR_HEIGHT} />
+          <Box position="absolute" left={0} right={0} bottom={0} overflow="hidden" flexDirection="column">
+            <Svg source={floorBehind(seaWidth)} alt="" />
           </Box>
         )}
         <Box position="relative" flexDirection="column" gap={1}>

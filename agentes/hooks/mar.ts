@@ -136,41 +136,50 @@ cc.ccccc.cc..
 .ccccccccc...`
 const WEED = Array.from({ length: 22 }, (_, i) => ['.h', 'hh', 'h.', 'hh'][i % 4]).join('\n')
 
-/** El azul del agua: lo pinta el panel y también los dibujos, para que no se noten los bordes. */
-export const waterOf = (palette: Palette) => mix(palette.ground, '#2a6fa8', 0.16)
-
-const BLUR = '<defs><filter id="b" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="5"/></filter><linearGradient id="l" x2="0" y2="1"><stop stop-color="#8fd8f0" stop-opacity="0.26"/><stop offset="1" stop-color="#8fd8f0" stop-opacity="0"/></linearGradient></defs>'
 const put = (map: string, x: number, y: number, size: number, colors: Record<string, string>, turn = 0) =>
-  `<g transform="translate(${x.toFixed(0)} ${y}) rotate(${turn})">${tiles(map, size, colors)}</g>`
-const scene = (W: number, H: number, fit: string, ground: string, body: string) =>
-  `${open(W, H).replace('<svg ', `<svg preserveAspectRatio="${fit}" `)}${BLUR}${ground}<g filter="url(#b)" opacity="0.42">${body}</g></svg>`
-
-export const WATER_HEIGHT = 1640
-export const FLOOR_HEIGHT = 330
+  `<g transform="translate(${x.toFixed(0)} ${y.toFixed(0)}) rotate(${turn})">${tiles(map, size, colors)}</g>`
 
 /**
- * El arrecife que se intuye detrás de las tarjetas: quieto, borroso y tenue,
- * para que no canse la lectura. Va quieto a propósito: difuminar algo en
- * movimiento gasta mucho. Arriba van los animales; el suelo va aparte, pegado
- * al fondo del panel mida lo que mida.
+ * Un trozo de mar sin color propio, que se desvanece por los cuatro lados: la
+ * app deja un margen alrededor del panel donde no se puede dibujar, y así no se
+ * ve dónde empieza. top y bottom son lo que tarda en desvanecerse, en px.
  */
-export function waterBehind(W: number, palette: Palette): string {
-  const swim = (y: number) =>
-    put(RAY, W * 0.52, y + 30, 13, { h: '#3f6fd0', H: '#86a8f0', s: '#3f6fd0' }, 14) +
-    put(TURTLE, W * 0.04, y + 260, 14, { h: '#4fd0b8', H: '#8ff0dc', s: '#1f9a8c', p: '#6a5cf0', e: '#071024' }, -10) +
-    put(ICONS.fish, W * 0.66, y + 470, 8, { h: '#f0805a', H: '#ffd9c4', e: '#071024' }) +
-    put(ICONS.fish, W * 0.46, y + 535, 6, { h: '#f0c05a', H: '#fff0c8', e: '#071024' }) +
-    put(ICONS.jelly, W * 0.12, y + 560, 9, { h: '#b58cf0', H: '#e2d0ff', s: '#8a68c8' }, 8)
-  const beam = (x: number, wide: number) => `<path d="M${W * x} -20h${W * wide}l${-W * 0.35} 780h${-W * wide * 1.8}z" fill="url(#l)"/>`
-  return scene(W, WATER_HEIGHT, 'xMidYMin slice', `<rect width="${W}" height="${WATER_HEIGHT}" fill="${waterOf(palette)}"/>`, `${beam(0.35, 0.16)}${beam(0.8, 0.12)}${swim(0)}${swim(1100)}`)
+function sea(W: number, H: number, top: number, bottom: number, light: string, body: string): string {
+  const at = (px: number) => (px / H).toFixed(3)
+  const fade = (id: string, axis: string, from: string, to: string) =>
+    `<linearGradient id="${id}" ${axis}><stop stop-color="#000"/><stop offset="${from}" stop-color="#fff"/><stop offset="${to}" stop-color="#fff"/><stop offset="1" stop-color="#000"/></linearGradient>` +
+    `<mask id="m${id}"><rect width="${W}" height="${H}" fill="url(#${id})"/></mask>`
+  const side = 56 / W
+  return (
+    `${open(W, H)}<defs><filter id="b" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="5"/></filter>` +
+    '<linearGradient id="l" x2="0" y2="1"><stop stop-color="#8fd8f0" stop-opacity="0.26"/><stop offset="1" stop-color="#8fd8f0" stop-opacity="0"/></linearGradient>' +
+    `<radialGradient id="g"><stop stop-color="#2f7fb8" stop-opacity="0.3"/><stop offset="0.55" stop-color="#2a6fa8" stop-opacity="0.16"/><stop offset="1" stop-color="#2a6fa8" stop-opacity="0"/></radialGradient>` +
+    `${fade('x', '', side.toFixed(3), (1 - side).toFixed(3))}${fade('y', 'x2="0" y2="1"', at(top), at(H - bottom))}</defs>` +
+    `<g mask="url(#mx)"><g mask="url(#my)">${light}<g filter="url(#b)" opacity="0.48">${body}</g></g></g></svg>`
+  )
 }
 
+/** Lo que se ve del panel, sin bajar: la luz y los animales. Quieto: difuminar algo en movimiento gasta mucho. */
+export function waterBehind(W: number, H: number): string {
+  const beam = (x: number, wide: number) => `<path d="M${W * x} -20h${W * wide}l${-W * 0.35} ${H * 0.8}h${-W * wide * 1.8}z" fill="url(#l)"/>`
+  // Cada animal, a su altura; en un panel bajo se quedan fuera los que no caben.
+  const swimmers: [number, (y: number) => string][] = [
+    [30, y => put(RAY, W * 0.52, y, 13, { h: '#3f6fd0', H: '#86a8f0', s: '#3f6fd0' }, 14)],
+    [265, y => put(TURTLE, W * 0.1, y, 14, { h: '#4fd0b8', H: '#8ff0dc', s: '#1f9a8c', p: '#6a5cf0', e: '#071024' }, -10)],
+    [470, y => put(ICONS.fish, W * 0.64, y, 8, { h: '#f0805a', H: '#ffd9c4', e: '#071024' })],
+    [535, y => put(ICONS.fish, W * 0.46, y, 6, { h: '#f0c05a', H: '#fff0c8', e: '#071024' })],
+    [565, y => put(ICONS.jelly, W * 0.16, y, 9, { h: '#b58cf0', H: '#e2d0ff', s: '#8a68c8' }, 8)],
+  ]
+  return sea(W, H, 70, 110, `<ellipse cx="${W * 0.5}" cy="${H * 0.42}" rx="${W * 0.62}" ry="${H * 0.5}" fill="url(#g)"/>`,
+    beam(0.35, 0.16) + beam(0.8, 0.12) + swimmers.filter(([y]) => y < H - 260).map(([y, draw]) => draw(y)).join(''))
+}
+
+/** El suelo, aparte para que quede siempre al final del panel. */
 export function floorBehind(W: number): string {
-  const H = FLOOR_HEIGHT
-  return scene(W, H, 'xMidYMax slice', '',
-    put(WEED, W * 0.04, H - 280, 14, { h: '#1f8a80' }) +
-    put(WEED, W * 0.88, H - 230, 14, { h: '#17706a' }) +
-    put(CORAL, W * 0.2, H - 108, 17, { c: '#7a4fd0' }) +
-    put(CORAL, W * 0.56, H - 86, 14, { c: '#d0704a' }) +
-    `<rect y="${H - 14}" width="${W}" height="30" fill="#2a6f8a"/>`)
+  const H = 330
+  return sea(W, H, 70, 80, `<ellipse cx="${W * 0.5}" cy="${H * 0.72}" rx="${W * 0.6}" ry="${H * 0.42}" fill="url(#g)"/>`,
+    put(WEED, W * 0.1, H - 290, 13, { h: '#1f8a80' }) +
+    put(WEED, W * 0.84, H - 240, 13, { h: '#17706a' }) +
+    put(CORAL, W * 0.5 - 170, H - 96, 15, { c: '#7a4fd0' }) +
+    put(CORAL, W * 0.5 + 10, H - 80, 13, { c: '#d0704a' }))
 }
