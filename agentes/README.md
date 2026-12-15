@@ -2,7 +2,7 @@
 
 Mod de Claude Code que muestra en un panel qué agentes hay levantados y qué hacen. Cada uno tiene su avatar, con los colores del tema activo.
 
-- El botón **Agentes**, a la derecha del cuadro de escritura, abre y cierra el panel. Si la ventana es estrecha y no cabe, no sale.
+- El cangrejo **Agentes**, a la derecha del cuadro de escritura, abre y cierra el panel. Se anima cuando hay agentes trabajando o pasas el ratón. Si la ventana es estrecha y no cabe, no sale.
 - `/agentes` también lo abre. Y se abre solo cuando sale el primer agente de la sesión.
 - **Equipo**: mapa de quién lanzó a quién y una tarjeta por agente (estado, modelo, esfuerzo, tarea, acción actual, tokens y tiempo).
 - **Mensajes**: encargos, mensajes e informes que se envían.

@@ -5,7 +5,7 @@ import type { Agent, Main, Message, Palette, Party, Status, View } from '../type
 import { avatarSvg, hash, mapSvg } from './avatar'
 import type { Link, Look, Node } from './avatar'
 import { STATUS, cut, doing, effortOf, elapsed, isActive, modelName, modelTier, roleOf, thousands } from './describe'
-import { DEFAULT, paletteOf } from './palette'
+import { DEFAULT, mix, paletteOf } from './palette'
 import { SCENES } from './scenes'
 import { themePalette } from './theme'
 
@@ -400,12 +400,30 @@ export const register: Register = on => {
 
   // Siempre a mano, a la derecha del cuadro de escritura, si la ventana deja sitio.
   on('ui.render', { component: 'BesidePrompt' }, async ($, e, next) => {
-    if (e.surface !== 'desktop' || e.props.maxColumns < 15) return next(e)
+    if (e.surface !== 'desktop' || e.props.maxColumns < 12) return next(e)
     const { Client } = $.ui.resolve(e)
     const colors = await read($, palette)
     const working = (await read($, agents)).filter(isActive).length
-    const ink = colors.mode === 'dark' ? '#e9eefb' : '#1d1f24'
-    return <Client key="boton" module="./boton.tsx" props={{ working, accent: colors.accents[1] ?? colors.accents[0]!, ground: colors.ground, ink }} />
+    const isDark = colors.mode === 'dark'
+    const isReef = colors.name === 'Night Reef'
+    const crab = isReef ? '#f0805a' : colors.accents[0]!
+    return (
+      <Client
+        key="boton"
+        module="./boton.tsx"
+        props={{
+          working,
+          crab,
+          light: mix(crab, isDark ? '#ffffff' : '#000000', 0.45),
+          shade: mix(crab, '#0a1430', 0.35),
+          eye: isDark ? '#ffffff' : '#1d1f24',
+          weed: isReef ? '#1f8a80' : (colors.accents[1] ?? crab),
+          bubble: isReef ? '#9fe8f0' : mix(crab, colors.ground, 0.5),
+          ground: colors.ground,
+          ink: isDark ? '#e9eefb' : '#1d1f24',
+        }}
+      />
+    )
   })
 
   on('ui.message', async ($, e, next) => {

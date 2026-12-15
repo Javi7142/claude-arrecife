@@ -33,7 +33,7 @@ claude plugin install agentes@mods-propios --scope user
 
 ## Usarlo
 
-- El botón **Agentes**, a la derecha del cuadro de escritura, abre y cierra el panel de agentes. `/agentes` también lo abre.
+- El cangrejo **Agentes**, a la derecha del cuadro de escritura, abre y cierra el panel de agentes. `/agentes` también lo abre.
 - `/custom-theme` cambia el tema de un proyecto, y se respeta. `/custom-theme off` lo quita hasta la próxima sesión.
 - Para actualizar, pide a Claude que vuelva a pasar `instalar.ps1`.
 
